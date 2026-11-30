@@ -122,6 +122,7 @@ final class Viewer: ObservableObject {
 
 struct ContentView: View {
     @StateObject private var viewer = Viewer()
+    @State private var enlargedCamera: Camera?
     private let labels = ["NORMAL": "通常", "EVENT": "イベント", "MANUAL": "手動", "PARKING": "駐車", "PICTURE": "写真"]
     var body: some View {
         NavigationSplitView {
@@ -157,9 +158,16 @@ struct ContentView: View {
             if let recording = viewer.selected {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(recording.title + "  " + (labels[recording.category] ?? recording.category)).font(.headline)
+                    if enlargedCamera != nil {
+                        Button("並べて表示") { enlargedCamera = nil }
+                    }
                     HStack(alignment: .top, spacing: 10) {
-                        camera("前方", url: recording.front, player: viewer.front, photo: recording.isPhoto)
-                        camera("後方", url: recording.rear, player: viewer.rear, photo: recording.isPhoto)
+                        if enlargedCamera == nil || enlargedCamera == .front {
+                            camera("前方", direction: .front, url: recording.front, player: viewer.front, photo: recording.isPhoto)
+                        }
+                        if enlargedCamera == nil || enlargedCamera == .rear {
+                            camera("後方", direction: .rear, url: recording.rear, player: viewer.rear, photo: recording.isPhoto)
+                        }
                     }.frame(maxHeight: .infinity)
                     if !recording.isPhoto {
                         HStack {
@@ -197,7 +205,7 @@ struct ContentView: View {
         .alert("お知らせ", isPresented: Binding(get: { viewer.exportMessage != nil }, set: { if !$0 { viewer.exportMessage = nil } })) { Button("OK") { viewer.exportMessage = nil } } message: { Text(viewer.exportMessage ?? "") }
         .alert("エラー", isPresented: Binding(get: { viewer.error != nil }, set: { if !$0 { viewer.error = nil } })) { Button("OK") { viewer.error = nil } } message: { Text(viewer.error ?? "") }
     }
-    @ViewBuilder func camera(_ label: String, url: URL?, player: AVPlayer, photo: Bool) -> some View {
+    @ViewBuilder func camera(_ label: String, direction: Camera, url: URL?, player: AVPlayer, photo: Bool) -> some View {
         VStack(alignment: .leading) {
             Text(label).font(.subheadline.bold())
             if let url {
@@ -206,6 +214,16 @@ struct ContentView: View {
                 else { Text("画像を開けません").frame(maxWidth: .infinity, maxHeight: .infinity) }
             } else { Text("記録なし").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) }
         }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black.opacity(0.05))
+        .overlay {
+            if url != nil {
+                Button { enlargedCamera = enlargedCamera == direction ? nil : direction } label: {
+                    Color.clear.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(enlargedCamera == direction ? "\(label)を元に戻す" : "\(label)を拡大")
+                .help(enlargedCamera == direction ? "クリックして並べて表示" : "クリックして拡大")
+            }
+        }
     }
     func clock(_ value: Double) -> String { let s = value.isFinite ? max(0, Int(value)) : 0; return String(format: "%02d:%02d", s / 60, s % 60) }
 }
