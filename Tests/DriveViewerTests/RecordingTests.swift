@@ -24,3 +24,18 @@ final class RecordingTests: XCTestCase {
         XCTAssertNil(list.first?.front)
     }
 }
+
+extension RecordingTests {
+    func testDateFilteringAndNextInSameCategory() throws {
+        func record(_ name: String, _ category: String = "NORMAL") -> Recording {
+            Recording(category: category, name: name, front: URL(fileURLWithPath: "/tmp/\(name).mp4"), rear: nil, nmea: nil)
+        }
+        let first = record("261130132809"), second = record("261130133009")
+        let other = record("261130132900", "EVENT"), invalid = record("invalid")
+        let all = [second, other, first, invalid]
+        XCTAssertEqual(RecordingSelection.next(after: first, in: all), second)
+        XCTAssertEqual(RecordingSelection.filtered(all, category: "すべて", from: first.date, through: first.date), [first])
+        XCTAssertNil(invalid.date)
+        XCTAssertNil(record("261332250000").date)
+    }
+}

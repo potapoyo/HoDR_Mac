@@ -15,6 +15,10 @@ final class Viewer: ObservableObject {
     @Published var recordings: [Recording] = []
     @Published var selected: Recording? { didSet { load() } }
     @Published var category = "すべて"
+    @Published var filterDates = false
+    @Published var searchFrom = Calendar.current.startOfDay(for: Date())
+    @Published var searchThrough = Date()
+    @Published var continuous = true
     @Published var folderName = "フォルダを選択してください"
     @Published var points: [GPSPoint] = []
     @Published var elapsed: Double = 0
@@ -25,6 +29,7 @@ final class Viewer: ObservableObject {
     let rear = AVPlayer()
     private var observers: [Any] = []
     private var root: URL?
+    private var endObserver: NSObjectProtocol?
     private var primary: AVPlayer { selected?.front != nil ? front : rear }
 
     init() {
@@ -58,7 +63,21 @@ final class Viewer: ObservableObject {
             if let url = recording.front { front.replaceCurrentItem(with: AVPlayerItem(url: url)) }
             if let url = recording.rear { rear.replaceCurrentItem(with: AVPlayerItem(url: url)) }
         }
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver); self.endObserver = nil }
+        if !recording.isPhoto, let item = primary.currentItem {
+            endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.finished(item) }
+            }
+        }
         if let url = recording.nmea, let text = try? String(contentsOf: url, encoding: .utf8) { points = NMEAParser.parse(text) }
+    }
+    func finished(_ item: AVPlayerItem) {
+        guard primary.currentItem === item, playing, let current = selected else { return }
+        front.pause(); rear.pause(); playing = false
+        if continuous, let next = RecordingSelection.next(after: current, in: recordings) {
+            selected = next
+            toggle()
+        }
     }
     func toggle() {
         guard selected?.isPhoto == false else { return }
@@ -86,7 +105,6 @@ final class Viewer: ObservableObject {
             front.pause(); rear.pause(); playing = false
             primary.replaceCurrentItem(with: nil)
         }
-        if playing && duration > 0 && elapsed >= duration - 0.05 { front.pause(); rear.pause(); playing = false }
         if playing, selected?.front != nil, selected?.rear != nil {
             let delta = rear.currentTime().seconds - front.currentTime().seconds
             if delta.isFinite && abs(delta) > 0.5 { rear.seek(to: front.currentTime(), toleranceBefore: .zero, toleranceAfter: .zero) }
@@ -111,8 +129,14 @@ struct ContentView: View {
                     Text("すべて").tag("すべて")
                     ForEach(RecordingScanner.categories, id: \.self) { Text(labels[$0] ?? $0).tag($0) }
                 }
+                Toggle("日時で絞り込む", isOn: $viewer.filterDates)
+                if viewer.filterDates {
+                    DatePicker("開始", selection: $viewer.searchFrom, displayedComponents: [.date, .hourAndMinute])
+                    DatePicker("終了", selection: $viewer.searchThrough, displayedComponents: [.date, .hourAndMinute])
+                    if viewer.searchFrom > viewer.searchThrough { Text("終了日時は開始日時以降にしてください").font(.caption).foregroundStyle(.red) }
+                }
                 List(selection: $viewer.selected) {
-                    ForEach(viewer.recordings.filter { viewer.category == "すべて" || $0.category == viewer.category }) { recording in
+                    ForEach(RecordingSelection.filtered(viewer.recordings, category: viewer.category, from: viewer.filterDates ? viewer.searchFrom : nil, through: viewer.filterDates ? viewer.searchThrough : nil)) { recording in
                         VStack(alignment: .leading) {
                             Text(recording.title)
                             Text("\(labels[recording.category] ?? recording.category)  \(recording.front == nil ? "" : "前 ")\(recording.rear == nil ? "" : "後 ")\(recording.nmea == nil ? "" : "GPS")")
@@ -136,6 +160,7 @@ struct ContentView: View {
                             Text(clock(viewer.elapsed)).monospacedDigit()
                             Slider(value: Binding(get: { min(viewer.elapsed, max(viewer.duration, 0.01)) }, set: { viewer.seek($0) }), in: 0...max(viewer.duration, 0.01))
                             Text(clock(viewer.duration)).monospacedDigit()
+                            Toggle("次を再生", isOn: $viewer.continuous).help("同じ種類の次の録画を再生します。時間が空いていても移動します。")
                         }
                     }
                     if !viewer.points.isEmpty {

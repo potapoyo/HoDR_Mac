@@ -9,6 +9,17 @@ struct Recording: Identifiable, Hashable {
     let nmea: URL?
     var id: String { "\(category)/\(name)" }
     var isPhoto: Bool { category == "PICTURE" }
+    var date: Date? {
+        guard name.count == 12, name.allSatisfy(\.isNumber) else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyMMddHHmmss"
+        formatter.isLenient = false
+        guard let date = formatter.date(from: name), formatter.string(from: date) == name else { return nil }
+        return date
+    }
     var title: String {
         guard name.count == 12, name.allSatisfy(\.isNumber) else { return name }
         let s = Array(name)
@@ -68,5 +79,22 @@ enum NMEAParser {
         let degrees = floor(raw / 100), minutes = raw - degrees * 100
         guard minutes < 60, degrees <= (latitude ? 90 : 180), !(degrees == (latitude ? 90 : 180) && minutes > 0) else { return nil }
         return (degrees + minutes / 60) * (["S", "W"].contains(hemisphere) ? -1 : 1)
+    }
+}
+
+
+enum RecordingSelection {
+    static func filtered(_ recordings: [Recording], category: String, from: Date?, through: Date?) -> [Recording] {
+        recordings.filter { r in
+            guard category == "すべて" || r.category == category else { return false }
+            guard from != nil || through != nil else { return true }
+            guard let date = r.date else { return false }
+            return (from == nil || date >= from!) && (through == nil || date <= through!)
+        }
+    }
+    static func next(after current: Recording, in recordings: [Recording]) -> Recording? {
+        guard let date = current.date else { return nil }
+        return recordings.filter { !$0.isPhoto && $0.category == current.category && ($0.date.map { $0 > date } ?? false) }
+            .min { ($0.date ?? .distantFuture) < ($1.date ?? .distantFuture) }
     }
 }
