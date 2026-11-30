@@ -30,7 +30,9 @@ Drive Viewer for Mac
 DriveViewer.app を Applications フォルダへドラッグしてインストールします。
 Apple Silicon 搭載 Mac と macOS 13 以降が必要です。
 この版は Apple Developer ID による署名と Apple の公証を受けていません。
-初回起動時に macOS が警告を表示し、追加の操作が必要になる場合があります。
+初回起動時に警告が出た場合は、配布元の信頼性を確認したうえで、
+システム設定 → プライバシーとセキュリティ → このまま開く を選んでください。
+「このまま開く」はアプリを開こうとした後、約1時間表示されます。
 詳しくは配布元の Release ページをご覧ください。
 TEXT
 DMG="$OUTPUT_DIR/DriveViewer-$VERSION-macOS-arm64.dmg"
