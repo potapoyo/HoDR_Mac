@@ -123,10 +123,12 @@ final class Viewer: ObservableObject {
 struct ContentView: View {
     @StateObject private var viewer = Viewer()
     @State private var enlargedCamera: Camera?
+    @State private var showSidebar = true
     @StateObject private var fullscreen = FullscreenPlayer()
     private let labels = ["NORMAL": "通常", "EVENT": "イベント", "MANUAL": "手動", "PARKING": "駐車", "PICTURE": "写真"]
     var body: some View {
-        NavigationSplitView {
+        HSplitView {
+            if showSidebar {
             VStack(alignment: .leading) {
                 Button("フォルダを開く…") { viewer.open() }.keyboardShortcut("o")
                 Text(viewer.folderName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -154,8 +156,9 @@ struct ContentView: View {
                     Spacer()
                     Button("期間を書き出す…") { viewer.exportOpen = true }.disabled(viewer.recordings.isEmpty || viewer.exporting)
                 }
-            }.padding(10).navigationSplitViewColumnWidth(min: 220, ideal: 260)
-        } detail: {
+            }.padding(10).frame(minWidth: 220, idealWidth: 260, maxWidth: 400)
+            }
+            Group {
             if let recording = viewer.selected {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(recording.title + "  " + (labels[recording.category] ?? recording.category)).font(.headline)
@@ -202,7 +205,15 @@ struct ContentView: View {
                     Button("フォルダを開く…") { viewer.open() }
                 }
             }
-        }.sheet(isPresented: $viewer.exportOpen) { ExportView(viewer: viewer) }
+            }.frame(minWidth: 600, maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button { showSidebar.toggle() } label: { Image(systemName: "sidebar.left") }
+                    .help(showSidebar ? "サイドバーを隠す" : "サイドバーを表示")
+            }
+        }
+        .sheet(isPresented: $viewer.exportOpen) { ExportView(viewer: viewer) }
         .alert("お知らせ", isPresented: Binding(get: { viewer.exportMessage != nil }, set: { if !$0 { viewer.exportMessage = nil } })) { Button("OK") { viewer.exportMessage = nil } } message: { Text(viewer.exportMessage ?? "") }
         .alert("エラー", isPresented: Binding(get: { viewer.error != nil }, set: { if !$0 { viewer.error = nil } })) { Button("OK") { viewer.error = nil } } message: { Text(viewer.error ?? "") }
     }
