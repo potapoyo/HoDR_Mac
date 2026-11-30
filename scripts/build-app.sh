@@ -1,6 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+APP_VERSION="${APP_VERSION:-0.1.0}"
+if [[ ! "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    printf 'Invalid APP_VERSION: %s (expected X.Y.Z)\n' "$APP_VERSION" >&2
+    exit 1
+fi
 swift build -c release
 BIN_DIR="$(swift build -c release --show-bin-path)"
 APP="${1:-$PWD/DriveViewer.app}"
@@ -24,4 +29,6 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $APP_VERSION" "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $APP_VERSION" "$APP/Contents/Info.plist"
 printf '作成しました: %s\n' "$APP"
