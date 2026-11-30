@@ -5,7 +5,8 @@ swift build -c release
 BIN_DIR="$(swift build -c release --show-bin-path)"
 APP="${1:-$PWD/DriveViewer.app}"
 mkdir -p "$APP/Contents/MacOS"
-cp "$BIN_DIR/DriveViewer" "$APP/Contents/MacOS/DriveViewer"
+cp "$BIN_DIR/DriveViewer" "$APP/Contents/MacOS/DriveViewer.new"
+mv -f "$APP/Contents/MacOS/DriveViewer.new" "$APP/Contents/MacOS/DriveViewer"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
