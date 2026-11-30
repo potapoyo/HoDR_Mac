@@ -123,6 +123,7 @@ final class Viewer: ObservableObject {
 struct ContentView: View {
     @StateObject private var viewer = Viewer()
     @State private var enlargedCamera: Camera?
+    @StateObject private var fullscreen = FullscreenPlayer()
     private let labels = ["NORMAL": "通常", "EVENT": "イベント", "MANUAL": "手動", "PARKING": "駐車", "PICTURE": "写真"]
     var body: some View {
         NavigationSplitView {
@@ -157,12 +158,7 @@ struct ContentView: View {
         } detail: {
             if let recording = viewer.selected {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text(recording.title + "  " + (labels[recording.category] ?? recording.category)).font(.headline)
-                        Spacer()
-                        Button("全画面表示／解除") { NSApp.keyWindow?.toggleFullScreen(nil) }
-                            .help("ウインドウの全画面表示を切り替えます")
-                    }
+                    Text(recording.title + "  " + (labels[recording.category] ?? recording.category)).font(.headline)
                     if enlargedCamera != nil {
                         Button("並べて表示") { enlargedCamera = nil }
                     }
@@ -212,23 +208,34 @@ struct ContentView: View {
     }
     @ViewBuilder func camera(_ label: String, direction: Camera, url: URL?, player: AVPlayer, photo: Bool) -> some View {
         VStack(alignment: .leading) {
-            Text(label).font(.subheadline.bold())
+            HStack {
+                Text(label).font(.subheadline.bold())
+                Spacer()
+                if url != nil && !photo {
+                    Button("\(label)を全画面表示") { fullscreen.show(player: player, title: label) }
+                }
+            }
             if let url {
-                if photo, let image = NSImage(contentsOf: url) { Image(nsImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity) }
-                else if !photo { PlayerView(player: player).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                if photo, let image = NSImage(contentsOf: url) {
+                    Image(nsImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .overlay {
+                            Button { enlargedCamera = enlargedCamera == direction ? nil : direction } label: { Color.clear.contentShape(Rectangle()) }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(enlargedCamera == direction ? "\(label)を元に戻す" : "\(label)を拡大")
+                        }
+                }
+                else if !photo {
+                    PlayerView(player: player).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .overlay {
+                            Button { enlargedCamera = enlargedCamera == direction ? nil : direction } label: { Color.clear.contentShape(Rectangle()) }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(enlargedCamera == direction ? "\(label)を元に戻す" : "\(label)を拡大")
+                                .help(enlargedCamera == direction ? "クリックして並べて表示" : "クリックして拡大")
+                        }
+                }
                 else { Text("画像を開けません").frame(maxWidth: .infinity, maxHeight: .infinity) }
             } else { Text("記録なし").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) }
         }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black.opacity(0.05))
-        .overlay {
-            if url != nil {
-                Button { enlargedCamera = enlargedCamera == direction ? nil : direction } label: {
-                    Color.clear.contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(enlargedCamera == direction ? "\(label)を元に戻す" : "\(label)を拡大")
-                .help(enlargedCamera == direction ? "クリックして並べて表示" : "クリックして拡大")
-            }
-        }
     }
     func clock(_ value: Double) -> String { let s = value.isFinite ? max(0, Int(value)) : 0; return String(format: "%02d:%02d", s / 60, s % 60) }
 }
@@ -292,6 +299,45 @@ struct ExportView: View {
                 exportError = error.localizedDescription
             }
         }
+    }
+}
+
+@MainActor
+final class FullscreenPlayer: NSObject, ObservableObject, NSWindowDelegate {
+    private var window: NSWindow?
+    func show(player: AVPlayer, title: String) {
+        guard window == nil else { return }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 540), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.title = title
+        window.isReleasedWhenClosed = false
+        window.collectionBehavior = .fullScreenPrimary
+        window.delegate = self
+        window.contentView = NSHostingView(rootView: FullscreenVideo(player: player) { [weak window] in
+            window?.toggleFullScreen(nil)
+        })
+        self.window = window
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        window.toggleFullScreen(nil)
+    }
+    func windowDidExitFullScreen(_ notification: Notification) {
+        window?.close()
+        window = nil
+    }
+    func windowWillClose(_ notification: Notification) { window = nil }
+}
+
+struct FullscreenVideo: View {
+    let player: AVPlayer
+    let close: () -> Void
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.ignoresSafeArea()
+            PlayerView(player: player).frame(maxWidth: .infinity, maxHeight: .infinity)
+            Button("全画面を終了", action: close)
+                .keyboardShortcut(.escape, modifiers: [])
+                .padding(18)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
