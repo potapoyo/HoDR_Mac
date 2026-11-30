@@ -157,7 +157,12 @@ struct ContentView: View {
         } detail: {
             if let recording = viewer.selected {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(recording.title + "  " + (labels[recording.category] ?? recording.category)).font(.headline)
+                    HStack {
+                        Text(recording.title + "  " + (labels[recording.category] ?? recording.category)).font(.headline)
+                        Spacer()
+                        Button("全画面表示／解除") { NSApp.keyWindow?.toggleFullScreen(nil) }
+                            .help("ウインドウの全画面表示を切り替えます")
+                    }
                     if enlargedCamera != nil {
                         Button("並べて表示") { enlargedCamera = nil }
                     }
