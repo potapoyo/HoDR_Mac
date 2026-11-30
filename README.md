@@ -44,7 +44,7 @@ git tag v1.0.2
 git push origin v1.0.2
 ```
 
-現在のリポジトリは非公開です。Release とその添付ファイルも、リポジトリにアクセスできる人だけが利用できます。
+このリポジトリと Release は公開されています。
 
 配布版にはアドホック署名を付けますが、Apple Developer ID による署名や Apple の公証はありません。そのためダウンロードしたアプリの初回起動時に macOS が警告を表示することがあります。一般向けの配布には Developer ID 署名と Apple の公証を推奨します。現在のワークフローではそれらを実施しません。[Apple の案内](https://support.apple.com/ja-jp/102445)を参照してください。
 
@@ -57,3 +57,7 @@ git push origin v1.0.2
 3. 確認画面で「開く」を選び、求められた場合は Mac のログインパスワードを入力します。
 
 「このまま開く」は、アプリを開こうとしてから約1時間表示されます。詳しくは [Apple の案内](https://support.apple.com/ja-jp/102445)を確認してください。
+
+## ライセンス
+
+このソフトウェアは GNU General Public License v3.0（GPL-3.0-only）のもとで提供します。詳細は [LICENSE](LICENSE) を参照してください。
