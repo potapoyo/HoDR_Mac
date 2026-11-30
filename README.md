@@ -44,4 +44,4 @@ git push origin v1.0.0
 
 現在のリポジトリは非公開です。Release とその添付ファイルも、リポジトリにアクセスできる人だけが利用できます。
 
-配布版にはアドホック署名を付けますが、Apple Developer ID による署名や Apple の公証はありません。そのためダウンロードしたアプリの初回起動時に macOS が警告を表示することがあります。一般向けの配布には Developer ID 署名と Apple の公証を推奨します。現在のワークフローではそれらを実施しません。[Apple の案内](https://support.apple.com/ja-jp/guide/mac-help/mh40616/mac)を参照してください。
+配布版にはアドホック署名を付けますが、Apple Developer ID による署名や Apple の公証はありません。そのためダウンロードしたアプリの初回起動時に macOS が警告を表示することがあります。一般向けの配布には Developer ID 署名と Apple の公証を推奨します。現在のワークフローではそれらを実施しません。[Apple の案内](https://support.apple.com/ja-jp/102445)を参照してください。
