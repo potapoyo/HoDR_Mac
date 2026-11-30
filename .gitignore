@@ -1,0 +1,5 @@
+/car/
+.build/
+DerivedData/
+*.app/
+.DS_Store
