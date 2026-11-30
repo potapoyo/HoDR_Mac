@@ -1,0 +1,210 @@
+import SwiftUI
+import AVKit
+import MapKit
+import AppKit
+
+@main
+struct DriveViewerApp: App {
+    var body: some Scene {
+        WindowGroup { ContentView().frame(minWidth: 900, minHeight: 600) }
+    }
+}
+
+@MainActor
+final class Viewer: ObservableObject {
+    @Published var recordings: [Recording] = []
+    @Published var selected: Recording? { didSet { load() } }
+    @Published var category = "すべて"
+    @Published var folderName = "フォルダを選択してください"
+    @Published var points: [GPSPoint] = []
+    @Published var elapsed: Double = 0
+    @Published var duration: Double = 0
+    @Published var playing = false
+    @Published var error: String?
+    let front = AVPlayer()
+    let rear = AVPlayer()
+    private var observers: [Any] = []
+    private var root: URL?
+    private var primary: AVPlayer { selected?.front != nil ? front : rear }
+
+    init() {
+        front.isMuted = false
+        rear.isMuted = true
+        for player in [front, rear] {
+            observers.append(player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.tick() }
+            })
+        }
+    }
+    func open() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.prompt = "開く"
+        panel.message = "ドライブレコーダーのルートフォルダを選択してください"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        root = url
+        folderName = url.lastPathComponent
+        selected = nil
+        recordings = RecordingScanner.scan(url)
+        if recordings.isEmpty { error = "対応する録画や写真が見つかりません。NORMAL、REAR などを含むルートフォルダを選んでください。" }
+    }
+    func load() {
+        front.pause(); rear.pause()
+        front.replaceCurrentItem(with: nil); rear.replaceCurrentItem(with: nil)
+        points = []; elapsed = 0; duration = 0; playing = false
+        guard let recording = selected else { return }
+        if !recording.isPhoto {
+            if let url = recording.front { front.replaceCurrentItem(with: AVPlayerItem(url: url)) }
+            if let url = recording.rear { rear.replaceCurrentItem(with: AVPlayerItem(url: url)) }
+        }
+        if let url = recording.nmea, let text = try? String(contentsOf: url, encoding: .utf8) { points = NMEAParser.parse(text) }
+    }
+    func toggle() {
+        guard selected?.isPhoto == false else { return }
+        if playing { front.pause(); rear.pause(); playing = false }
+        else {
+            if duration > 0 && elapsed >= duration - 0.1 { seek(0) }
+            if selected?.front != nil { front.play() }
+            if selected?.rear != nil { rear.play() }
+            playing = true
+        }
+    }
+    func seek(_ seconds: Double) {
+        let time = CMTime(seconds: max(0, seconds), preferredTimescale: 600)
+        front.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+        rear.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+        elapsed = seconds
+    }
+    func tick() {
+        guard selected != nil else { return }
+        let time = primary.currentTime().seconds
+        if time.isFinite { elapsed = time }
+        if let d = primary.currentItem?.duration.seconds, d.isFinite && d > 0 { duration = d }
+        if let item = primary.currentItem, item.status == .failed {
+            error = "映像を開けませんでした: \(item.error?.localizedDescription ?? "不明なエラー")"
+            front.pause(); rear.pause(); playing = false
+            primary.replaceCurrentItem(with: nil)
+        }
+        if playing && duration > 0 && elapsed >= duration - 0.05 { front.pause(); rear.pause(); playing = false }
+        if playing, selected?.front != nil, selected?.rear != nil {
+            let delta = rear.currentTime().seconds - front.currentTime().seconds
+            if delta.isFinite && abs(delta) > 0.5 { rear.seek(to: front.currentTime(), toleranceBefore: .zero, toleranceAfter: .zero) }
+        }
+    }
+    var currentPoint: GPSPoint? {
+        guard let first = points.first else { return nil }
+        let target = first.time.addingTimeInterval(elapsed)
+        return points.last(where: { $0.time <= target }) ?? first
+    }
+}
+
+struct ContentView: View {
+    @StateObject private var viewer = Viewer()
+    private let labels = ["NORMAL": "通常", "EVENT": "イベント", "MANUAL": "手動", "PARKING": "駐車", "PICTURE": "写真"]
+    var body: some View {
+        NavigationSplitView {
+            VStack(alignment: .leading) {
+                Button("フォルダを開く…") { viewer.open() }.keyboardShortcut("o")
+                Text(viewer.folderName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Picker("種類", selection: $viewer.category) {
+                    Text("すべて").tag("すべて")
+                    ForEach(RecordingScanner.categories, id: \.self) { Text(labels[$0] ?? $0).tag($0) }
+                }
+                List(selection: $viewer.selected) {
+                    ForEach(viewer.recordings.filter { viewer.category == "すべて" || $0.category == viewer.category }) { recording in
+                        VStack(alignment: .leading) {
+                            Text(recording.title)
+                            Text("\(labels[recording.category] ?? recording.category)  \(recording.front == nil ? "" : "前 ")\(recording.rear == nil ? "" : "後 ")\(recording.nmea == nil ? "" : "GPS")")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }.tag(recording)
+                    }
+                }
+                Text("\(viewer.recordings.count) 件").font(.caption).foregroundStyle(.secondary)
+            }.padding(10).navigationSplitViewColumnWidth(min: 220, ideal: 260)
+        } detail: {
+            if let recording = viewer.selected {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(recording.title + "  " + (labels[recording.category] ?? recording.category)).font(.headline)
+                    HStack(alignment: .top, spacing: 10) {
+                        camera("前方", url: recording.front, player: viewer.front, photo: recording.isPhoto)
+                        camera("後方", url: recording.rear, player: viewer.rear, photo: recording.isPhoto)
+                    }.frame(maxHeight: .infinity)
+                    if !recording.isPhoto {
+                        HStack {
+                            Button(viewer.playing ? "一時停止" : "再生") { viewer.toggle() }.keyboardShortcut(.space, modifiers: [])
+                            Text(clock(viewer.elapsed)).monospacedDigit()
+                            Slider(value: Binding(get: { min(viewer.elapsed, max(viewer.duration, 0.01)) }, set: { viewer.seek($0) }), in: 0...max(viewer.duration, 0.01))
+                            Text(clock(viewer.duration)).monospacedDigit()
+                        }
+                    }
+                    if !viewer.points.isEmpty {
+                        HStack(alignment: .top) {
+                            RouteMap(points: viewer.points, current: viewer.currentPoint).frame(height: 180)
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("GPS").font(.headline)
+                                if let p = viewer.currentPoint {
+                                    Text(String(format: "%.5f, %.5f", p.latitude, p.longitude)).textSelection(.enabled)
+                                    if let speed = p.speed { Text(String(format: "%.1f km/h", speed)) }
+                                    Text(p.time.formatted(date: .abbreviated, time: .standard)).font(.caption)
+                                }
+                                Text("位置は GPS 記録の先頭を映像の先頭に合わせた目安です。" ).font(.caption).foregroundStyle(.secondary)
+                            }.frame(width: 210, alignment: .leading)
+                        }
+                    } else if !recording.isPhoto { Text("GPS 記録なし").foregroundStyle(.secondary) }
+                }.padding()
+            } else {
+                VStack(spacing: 12) {
+                    Image(systemName: "video.bubble.left").font(.system(size: 44)).foregroundStyle(.secondary)
+                    Text("ドライブレコーダーの記録を開く").font(.title2)
+                    Text("フォルダを選び、左の一覧から映像や写真を選択してください。") .foregroundStyle(.secondary)
+                    Button("フォルダを開く…") { viewer.open() }
+                }
+            }
+        }.alert("読み込みエラー", isPresented: Binding(get: { viewer.error != nil }, set: { if !$0 { viewer.error = nil } })) { Button("OK") { viewer.error = nil } } message: { Text(viewer.error ?? "") }
+    }
+    @ViewBuilder func camera(_ label: String, url: URL?, player: AVPlayer, photo: Bool) -> some View {
+        VStack(alignment: .leading) {
+            Text(label).font(.subheadline.bold())
+            if let url {
+                if photo, let image = NSImage(contentsOf: url) { Image(nsImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity) }
+                else if !photo { PlayerView(player: player).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                else { Text("画像を開けません").frame(maxWidth: .infinity, maxHeight: .infinity) }
+            } else { Text("記録なし").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity) }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black.opacity(0.05))
+    }
+    func clock(_ value: Double) -> String { let s = value.isFinite ? max(0, Int(value)) : 0; return String(format: "%02d:%02d", s / 60, s % 60) }
+}
+
+struct PlayerView: NSViewRepresentable {
+    let player: AVPlayer
+    func makeNSView(context: Context) -> AVPlayerView { let view = AVPlayerView(); view.controlsStyle = .none; view.player = player; return view }
+    func updateNSView(_ view: AVPlayerView, context: Context) { view.player = player }
+}
+
+struct RouteMap: NSViewRepresentable {
+    let points: [GPSPoint]
+    let current: GPSPoint?
+    final class Coordinator: NSObject, MKMapViewDelegate {
+        var signature = ""
+        func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            let r = MKPolylineRenderer(overlay: overlay); r.strokeColor = .systemBlue; r.lineWidth = 4; return r
+        }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> MKMapView { let map = MKMapView(); map.delegate = context.coordinator; return map }
+    func updateNSView(_ map: MKMapView, context: Context) {
+        let signature = "\(points.first?.time.timeIntervalSince1970 ?? 0)-\(points.count)"
+        if signature != context.coordinator.signature {
+            context.coordinator.signature = signature
+            map.removeOverlays(map.overlays)
+            let coordinates = points.map(\.coordinate)
+            let line = MKPolyline(coordinates: coordinates, count: coordinates.count)
+            map.addOverlay(line)
+            if coordinates.count > 1 { map.setVisibleMapRect(line.boundingMapRect, edgePadding: NSEdgeInsets(top: 25, left: 25, bottom: 25, right: 25), animated: false) }
+            else if let p = points.first { map.setRegion(MKCoordinateRegion(center: p.coordinate, latitudinalMeters: 500, longitudinalMeters: 500), animated: false) }
+        }
+        map.removeAnnotations(map.annotations)
+        if let current { let pin = MKPointAnnotation(); pin.coordinate = current.coordinate; pin.title = "現在位置"; map.addAnnotation(pin) }
+    }
+}
