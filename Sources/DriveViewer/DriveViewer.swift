@@ -25,6 +25,9 @@ final class Viewer: ObservableObject {
     @Published var duration: Double = 0
     @Published var playing = false
     @Published var error: String?
+    @Published var exportOpen = false
+    @Published var exporting = false
+    @Published var exportMessage: String?
     let front = AVPlayer()
     let rear = AVPlayer()
     private var observers: [Any] = []
@@ -58,12 +61,12 @@ final class Viewer: ObservableObject {
         front.pause(); rear.pause()
         front.replaceCurrentItem(with: nil); rear.replaceCurrentItem(with: nil)
         points = []; elapsed = 0; duration = 0; playing = false
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver); self.endObserver = nil }
         guard let recording = selected else { return }
         if !recording.isPhoto {
             if let url = recording.front { front.replaceCurrentItem(with: AVPlayerItem(url: url)) }
             if let url = recording.rear { rear.replaceCurrentItem(with: AVPlayerItem(url: url)) }
         }
-        if let endObserver { NotificationCenter.default.removeObserver(endObserver); self.endObserver = nil }
         if !recording.isPhoto, let item = primary.currentItem {
             endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.finished(item) }
@@ -136,7 +139,7 @@ struct ContentView: View {
                     if viewer.searchFrom > viewer.searchThrough { Text("終了日時は開始日時以降にしてください").font(.caption).foregroundStyle(.red) }
                 }
                 List(selection: $viewer.selected) {
-                    ForEach(RecordingSelection.filtered(viewer.recordings, category: viewer.category, from: viewer.filterDates ? viewer.searchFrom : nil, through: viewer.filterDates ? viewer.searchThrough : nil)) { recording in
+                    ForEach(RecordingSelection.filtered(viewer.recordings, category: viewer.category, from: viewer.filterDates ? viewer.searchFrom : nil, through: viewer.filterDates ? (Calendar.current.dateInterval(of: .minute, for: viewer.searchThrough)?.end.addingTimeInterval(-0.001) ?? viewer.searchThrough) : nil)) { recording in
                         VStack(alignment: .leading) {
                             Text(recording.title)
                             Text("\(labels[recording.category] ?? recording.category)  \(recording.front == nil ? "" : "前 ")\(recording.rear == nil ? "" : "後 ")\(recording.nmea == nil ? "" : "GPS")")
@@ -144,7 +147,11 @@ struct ContentView: View {
                         }.tag(recording)
                     }
                 }
-                Text("\(viewer.recordings.count) 件").font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Text("\(viewer.recordings.count) 件").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("期間を書き出す…") { viewer.exportOpen = true }.disabled(viewer.recordings.isEmpty || viewer.exporting)
+                }
             }.padding(10).navigationSplitViewColumnWidth(min: 220, ideal: 260)
         } detail: {
             if let recording = viewer.selected {
@@ -186,7 +193,9 @@ struct ContentView: View {
                     Button("フォルダを開く…") { viewer.open() }
                 }
             }
-        }.alert("読み込みエラー", isPresented: Binding(get: { viewer.error != nil }, set: { if !$0 { viewer.error = nil } })) { Button("OK") { viewer.error = nil } } message: { Text(viewer.error ?? "") }
+        }.sheet(isPresented: $viewer.exportOpen) { ExportView(viewer: viewer) }
+        .alert("お知らせ", isPresented: Binding(get: { viewer.exportMessage != nil }, set: { if !$0 { viewer.exportMessage = nil } })) { Button("OK") { viewer.exportMessage = nil } } message: { Text(viewer.exportMessage ?? "") }
+        .alert("エラー", isPresented: Binding(get: { viewer.error != nil }, set: { if !$0 { viewer.error = nil } })) { Button("OK") { viewer.error = nil } } message: { Text(viewer.error ?? "") }
     }
     @ViewBuilder func camera(_ label: String, url: URL?, player: AVPlayer, photo: Bool) -> some View {
         VStack(alignment: .leading) {
@@ -199,6 +208,68 @@ struct ContentView: View {
         }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black.opacity(0.05))
     }
     func clock(_ value: Double) -> String { let s = value.isFinite ? max(0, Int(value)) : 0; return String(format: "%02d:%02d", s / 60, s % 60) }
+}
+
+struct ExportView: View {
+    @ObservedObject var viewer: Viewer
+    @Environment(\.dismiss) private var dismiss
+    @State private var category: String
+    @State private var camera: Camera = .front
+    @State private var exportError: String?
+    @State private var from: Date
+    @State private var to: Date
+    init(viewer: Viewer) {
+        self.viewer = viewer
+        let selected = viewer.selected
+        let date = selected?.date ?? viewer.recordings.compactMap(\.date).max() ?? Date()
+        let start = Calendar.current.dateInterval(of: .minute, for: date)?.start ?? date
+        _category = State(initialValue: selected.flatMap { $0.isPhoto ? nil : $0.category } ?? "NORMAL")
+        _from = State(initialValue: start)
+        _to = State(initialValue: start.addingTimeInterval(120))
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("期間を書き出す").font(.title2.bold())
+            Picker("録画の種類", selection: $category) {
+                Text("通常").tag("NORMAL"); Text("イベント").tag("EVENT"); Text("手動").tag("MANUAL"); Text("駐車").tag("PARKING")
+            }
+            Picker("カメラ", selection: $camera) { ForEach(Camera.allCases) { Text($0.rawValue).tag($0) } }
+            DatePicker("開始", selection: $from, displayedComponents: [.date, .hourAndMinute])
+            DatePicker("終了", selection: $to, displayedComponents: [.date, .hourAndMinute])
+            Text("指定期間に重なる映像を時系列に連結します。録画のない時間は省き、重複部分は繰り返しません。前方と後方は別々に書き出します。日時は Mac の時間帯で解釈します。")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if viewer.exporting { ProgressView("書き出し中…").controlSize(.small) }
+            HStack {
+                Spacer()
+                Button("キャンセル") { dismiss() }.disabled(viewer.exporting)
+                Button("保存先を選ぶ…") { startExport() }.disabled(viewer.exporting || from >= to)
+            }
+        }.padding(24).frame(width: 490)
+        .alert("書き出しエラー", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) { Button("OK") { exportError = nil } } message: { Text(exportError ?? "") }
+    }
+    func startExport() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "DriveViewer-export.mp4"
+        panel.allowedContentTypes = [.mpeg4Movie]
+        guard panel.runModal() == .OK, let output = panel.url else { return }
+        guard !FileManager.default.fileExists(atPath: output.path) else {
+            exportError = VideoExport.Failure.alreadyExists.localizedDescription
+            return
+        }
+        viewer.exporting = true
+        let records = viewer.recordings, selectedCategory = category, selectedCamera = camera, start = from, end = to
+        Task {
+            do {
+                let result = try await VideoExport.export(recordings: records, category: selectedCategory, camera: selectedCamera, from: start, to: end, output: output)
+                viewer.exporting = false
+                dismiss()
+                viewer.exportMessage = "\(result.parts) 件の映像を連結しました（約 \(Int(result.duration)) 秒）。\n\(output.path)"
+            } catch {
+                viewer.exporting = false
+                exportError = error.localizedDescription
+            }
+        }
+    }
 }
 
 struct PlayerView: NSViewRepresentable {
