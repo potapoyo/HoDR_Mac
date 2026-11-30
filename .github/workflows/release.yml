@@ -1,0 +1,59 @@
+name: Build macOS release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Determine version
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            if [[ ! "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+              echo "Tag must be vX.Y.Z" >&2
+              exit 1
+            fi
+            echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=0.0.0" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Test
+        run: swift test
+      - name: Build and package Apple Silicon app
+        run: ./scripts/package-release.sh '${{ steps.version.outputs.version }}' "$RUNNER_TEMP/release"
+      - name: Publish release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
+          ## Drive Viewer for Mac
+
+          Apple Silicon 搭載 Mac、macOS 13 以降に対応しています。
+          DMG を開き、DriveViewer.app を Applications フォルダにドラッグしてください。
+
+          このアプリは Apple Developer ID による署名と Apple の公証を受けていません。
+          ダウンロード後の初回起動時に macOS の警告が表示されることがあります。
+          [Apple の案内](https://support.apple.com/ja-jp/guide/mac-help/mh40616/mac)を確認してください。
+
+          DMG の SHA-256 は添付の `.sha256` ファイルで確認できます。
+          NOTES
+          gh release create "$RELEASE_TAG" --verify-tag --title "Drive Viewer $RELEASE_VERSION" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            "$RUNNER_TEMP/release/DriveViewer-$RELEASE_VERSION-macOS-arm64.dmg" \
+            "$RUNNER_TEMP/release/DriveViewer-$RELEASE_VERSION-macOS-arm64.dmg.sha256"
