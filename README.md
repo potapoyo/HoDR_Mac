@@ -23,6 +23,8 @@ macOS 13 以降と Swift を含む Xcode が必要です。ターミナルで以
 ./scripts/build-app.sh
 ```
 
+アイコンは `Resources/DriveViewer.icns` に含まれ、`./scripts/create-icon.sh` で macOS の絵文字を使って再生成できます。
+
 テストは `swift test` で実行できます。アプリはローカルビルドであり、Apple の公証を受けていません。
 
 ## 記録データの取り扱い
