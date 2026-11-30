@@ -42,10 +42,10 @@ jobs:
         shell: bash
         run: |
           cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
-          ## Drive Viewer for Mac
+          ## HoDR_Mac
 
           Apple Silicon 搭載 Mac、macOS 13 以降に対応しています。
-          DMG を開き、DriveViewer.app を Applications フォルダにドラッグしてください。
+          DMG を開き、HoDR_Mac.app を Applications フォルダにドラッグしてください。
 
           このアプリは Apple Developer ID による署名と Apple の公証を受けていません。
           ダウンロード後の初回起動時に macOS の警告が表示されることがあります。
@@ -54,7 +54,7 @@ jobs:
 
           このリポジトリから入手した改ざんのないファイルであることを確認したうえで、次の操作をしてください。
 
-          1. Applications にコピーした DriveViewer.app を開き、警告が出たら閉じます。
+          1. Applications にコピーした HoDR_Mac.app を開き、警告が出たら閉じます。
           2. 「システム設定」→「プライバシーとセキュリティ」を開き、下へスクロールして「このまま開く」をクリックします。
           3. 確認画面で「開く」を選び、求められた場合は Mac のログインパスワードを入力します。
 
@@ -62,7 +62,7 @@ jobs:
 
           DMG の SHA-256 は添付の `.sha256` ファイルで確認できます。
           NOTES
-          gh release create "$RELEASE_TAG" --verify-tag --title "Drive Viewer $RELEASE_VERSION" \
+          gh release create "$RELEASE_TAG" --verify-tag --title "HoDR_Mac $RELEASE_VERSION" \
             --notes-file "$RUNNER_TEMP/release-notes.md" \
-            "$RUNNER_TEMP/release/DriveViewer-$RELEASE_VERSION-macOS-arm64.dmg" \
-            "$RUNNER_TEMP/release/DriveViewer-$RELEASE_VERSION-macOS-arm64.dmg.sha256"
+            "$RUNNER_TEMP/release/HoDR_Mac-$RELEASE_VERSION-macOS-arm64.dmg" \
+            "$RUNNER_TEMP/release/HoDR_Mac-$RELEASE_VERSION-macOS-arm64.dmg.sha256"

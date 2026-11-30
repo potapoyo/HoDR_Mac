@@ -290,7 +290,7 @@ struct ExportView: View {
     }
     func startExport() {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "DriveViewer-export.mp4"
+        panel.nameFieldStringValue = "HoDR_Mac-export.mp4"
         panel.allowedContentTypes = [.mpeg4Movie]
         guard panel.runModal() == .OK, let output = panel.url else { return }
         guard !FileManager.default.fileExists(atPath: output.path) else {
